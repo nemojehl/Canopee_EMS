@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Canopée Eurométropole</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  /* Layout : carte plein écran + panneau latéral escamotable ; UI claire, accent végétal */
+  :root{
+    --bg:#f4f6f3; --panel:#ffffff; --ink:#1a241d; --dim:#6b7a70; --line:#e2e8e2;
+    --accent:#2f9e44; --accent-d:#1f7a33; --shadow:0 6px 24px rgba(20,40,25,.10);
+    --f-head:'Space Grotesk',system-ui,sans-serif; --f-body:'Inter',system-ui,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{font-family:var(--f-body);color:var(--ink);background:var(--bg);overflow:hidden}
+  #map{position:absolute;inset:0}
+  .maplibregl-popup{max-width:260px!important;font-family:var(--f-body)}
+  .maplibregl-popup-content{border-radius:10px;padding:12px 14px;box-shadow:var(--shadow);border:1px solid var(--line)}
+
+  /* Panneau */
+  #panel{position:absolute;top:0;left:0;bottom:0;width:340px;background:var(--panel);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:5;
+    box-shadow:var(--shadow);transition:transform .25s ease}
+  #panel.closed{transform:translateX(-340px)}
+  .ph{padding:18px 20px 14px;border-bottom:1px solid var(--line)}
+  .ph .kick{font-family:var(--f-head);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:600}
+  .ph h1{font-family:var(--f-head);font-size:1.5rem;line-height:1.05;margin:.25rem 0 .3rem;font-weight:700;letter-spacing:-.01em}
+  .ph p{font-size:.8rem;color:var(--dim);line-height:1.5}
+  .body{flex:1;overflow-y:auto;padding:16px 20px 24px}
+  .body::-webkit-scrollbar{width:6px}.body::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+
+  /* Bascule de vue */
+  .seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;margin-bottom:18px}
+  .seg button{flex:1;border:0;background:transparent;font-family:var(--f-body);font-weight:600;font-size:.82rem;
+    color:var(--dim);padding:.5rem;border-radius:7px;cursor:pointer;transition:all .15s}
+  .seg button.on{background:var(--accent);color:#fff;box-shadow:0 1px 4px rgba(47,158,68,.35)}
+
+  .sec{margin-bottom:20px}
+  .sec>.lab{font-family:var(--f-head);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-bottom:10px;display:block}
+
+  /* Recherche adresse */
+  .search{position:relative;margin-bottom:18px}
+  .search input{width:100%;border:1px solid var(--line);border-radius:9px;padding:.6rem .8rem;font-family:var(--f-body);font-size:.85rem;background:var(--bg)}
+  .search input:focus{outline:2px solid var(--accent);border-color:transparent}
+  .ac{position:absolute;top:100%;left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:9px;margin-top:4px;box-shadow:var(--shadow);z-index:9;overflow:hidden}
+  .ac div{padding:.5rem .7rem;font-size:.8rem;cursor:pointer}.ac div:hover{background:var(--bg)}
+
+  /* Chips genres */
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);
+    border-radius:20px;padding:.3rem .6rem;font-size:.75rem;font-weight:500;cursor:pointer;transition:all .12s;user-select:none}
+  .chip .dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+  .chip.off{opacity:.35}
+  .chip-actions{display:flex;gap:10px;margin-top:8px}
+  .chip-actions button{border:0;background:none;color:var(--accent);font-size:.75rem;font-weight:600;cursor:pointer;font-family:var(--f-body)}
+
+  /* Slider taille */
+  .slider-val{font-family:var(--f-head);font-weight:600;color:var(--accent)}
+  input[type=range]{width:100%;accent-color:var(--accent);margin-top:6px}
+
+  /* Sélecteur variable choroplèthe */
+  .vars{display:flex;flex-direction:column;gap:6px}
+  .vars button{text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:.55rem .7rem;
+    font-family:var(--f-body);font-size:.82rem;font-weight:500;color:var(--ink);cursor:pointer;transition:all .12s}
+  .vars button.on{border-color:var(--accent);background:rgba(47,158,68,.08);color:var(--accent-d);font-weight:600}
+  .vars button small{display:block;color:var(--dim);font-weight:400;font-size:.72rem;margin-top:1px}
+
+  /* Légende */
+  .legend{display:flex;flex-direction:column;gap:5px}
+  .legend .row{display:flex;align-items:center;gap:8px;font-size:.76rem;color:var(--ink)}
+  .legend .sw{width:16px;height:12px;border-radius:3px;flex-shrink:0}
+
+  /* Compteur */
+  .counter{padding:12px 20px;border-top:1px solid var(--line);font-size:.82rem;color:var(--dim);background:var(--panel)}
+  .counter b{font-family:var(--f-head);color:var(--ink);font-size:1.05rem}
+
+  /* Bouton ouverture panneau */
+  #toggle{position:absolute;top:14px;left:14px;z-index:6;background:#fff;border:1px solid var(--line);
+    border-radius:9px;width:40px;height:40px;cursor:pointer;box-shadow:var(--shadow);display:none;align-items:center;justify-content:center}
+  #panel.closed ~ #toggle{display:flex}
+  #toggle svg{width:20px;height:20px;stroke:var(--ink)}
+  .pclose{position:absolute;top:16px;right:16px;border:0;background:none;cursor:pointer;color:var(--dim);font-size:1.2rem;line-height:1}
+
+  .foot{font-size:.68rem;color:var(--dim);line-height:1.5;margin-top:4px}
+  .foot a{color:var(--accent)}
+
+  @media(max-width:560px){
+    #panel{width:88%;max-width:340px}
+    #panel.closed{transform:translateX(-100%)}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<button id="toggle" title="Ouvrir le panneau" aria-label="Ouvrir le panneau">
+  <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+</button>
+
+<aside id="panel">
+  <button class="pclose" id="pclose" title="Réduire" aria-label="Réduire le panneau">✕</button>
+  <div class="ph">
+    <span class="kick">Eurométropole de Strasbourg</span>
+    <h1>Canopée urbaine</h1>
+    <p>84 095 arbres publics géolocalisés, croisés avec le profil des quartiers (IRIS). Explorez, filtrez, comparez.</p>
+  </div>
+
+  <div class="body">
+    <div class="seg" id="seg">
+      <button data-mode="arbres" class="on">Arbres</button>
+      <button data-mode="iris">Densité &amp; social</button>
+    </div>
+
+    <div class="search">
+      <input id="geo" type="text" placeholder="Rechercher une adresse…" autocomplete="off">
+      <div class="ac" id="ac" hidden></div>
+    </div>
+
+    <!-- Mode ARBRES -->
+    <div id="m-arbres">
+      <div class="sec">
+        <span class="lab">Genre</span>
+        <div class="chips" id="chips"></div>
+        <div class="chip-actions">
+          <button id="all-on">Tout</button>
+          <button id="all-off">Aucun</button>
+        </div>
+      </div>
+      <div class="sec">
+        <span class="lab">Hauteur minimale — <span class="slider-val" id="hval">0 m</span></span>
+        <input type="range" id="hmin" min="0" max="30" value="0" step="1">
+      </div>
+    </div>
+
+    <!-- Mode IRIS -->
+    <div id="m-iris" hidden>
+      <div class="sec">
+        <span class="lab">Variable cartographiée</span>
+        <div class="vars" id="vars">
+          <button data-v="densite_ha" class="on">Densité d'arbres<small>arbres par hectare</small></button>
+          <button data-v="tx_chomage">Taux de chômage<small>% des 15-64 ans actifs</small></button>
+          <button data-v="part_sup">Diplômés du supérieur<small>% des 15 ans et +</small></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <span class="lab" id="leg-title">Légende</span>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <p class="foot">Sources : patrimoine arboré — Eurométropole de Strasbourg (2026) ; recensement &amp; Filosofi — INSEE (2022-23) ; contours IRIS — IGN. Fond OpenFreeMap.</p>
+  </div>
+
+  <div class="counter" id="counter"></div>
+</aside>
+
+<script>
+// ---------- Config ----------
+const TOP = ['Acer','Tilia','Platanus','Prunus','Fraxinus','Quercus','Aesculus','Alnus','Carpinus','Pyrus'];
+const GCOL = {Acer:'#e8590c',Tilia:'#2b8a3e',Platanus:'#1971c2',Prunus:'#e64980',Fraxinus:'#7048e8',
+  Quercus:'#0ca678',Aesculus:'#f59f00',Alnus:'#4263eb',Carpinus:'#a9611f',Pyrus:'#c2255c',Autres:'#adb5bd'};
+const GLABEL = {Acer:'Érable',Tilia:'Tilleul',Platanus:'Platane',Prunus:'Prunus',Fraxinus:'Frêne',
+  Quercus:'Chêne',Aesculus:'Marronnier',Alnus:'Aulne',Carpinus:'Charme',Pyrus:'Poirier',Autres:'Autres'};
+const CHORO = {
+  densite_ha:{title:"Arbres / ha",breaks:[1,3,6,12,20],colors:['#edf8e9','#c7e9c0','#a1d99b','#74c476','#41ab5d','#238b45'],unit:''},
+  tx_chomage:{title:"Taux de chômage (%)",breaks:[7,10,13,16,20],colors:['#fee8c8','#fdd49e','#fdbb84','#fc8d59','#e34a33','#b30000'],unit:'%'},
+  part_sup:{title:"Diplômés du supérieur (%)",breaks:[25,33,40,47,60],colors:['#f2f0f7','#dadaeb','#bcbddc','#9e9ac8','#807dba','#6a51a3'],unit:'%'}
+};
+
+// ---------- Carte ----------
+const map = new maplibregl.Map({
+  container:'map',
+  style:'https://tiles.openfreemap.org/styles/positron',
+  center:[7.75,48.58], zoom:11, attributionControl:false
+});
+map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
+map.addControl(new maplibregl.AttributionControl({compact:true}),'bottom-right');
+
+let arbresFC=null, mode='arbres', selected=new Set([...TOP,'Autres']), minH=0, curVar='densite_ha';
+const bucket = g => TOP.includes(g)?g:'Autres';
+
+function stepExpr(v){
+  const c=CHORO[v];
+  // null -> gris ; sinon paliers par valeur
+  const ex=['step',['get',v],c.colors[0]];
+  for(let i=0;i<c.breaks.length;i++){ex.push(c.breaks[i],c.colors[i+1]);}
+  return ['case',['==',['typeof',['get',v]],'number'],ex,'#d9dcd6'];
+}
+
+map.on('load',()=>{
+  Promise.all([
+    fetch('web_iris.geojson').then(r=>r.json()),
+    fetch('web_arbres.geojson').then(r=>r.json())
+  ]).then(([iris,arbres])=>{
+    arbresFC=arbres;
+
+    // Source + couche IRIS (choroplèthe)
+    map.addSource('iris',{type:'geojson',data:iris});
+    map.addLayer({id:'iris-fill',type:'fill',source:'iris',
+      paint:{'fill-color':stepExpr('densite_ha'),'fill-opacity':0.75},layout:{visibility:'none'}});
+    map.addLayer({id:'iris-line',type:'line',source:'iris',
+      paint:{'line-color':'#ffffff','line-width':0.6},layout:{visibility:'none'}});
+
+    // Source + couche arbres (points)
+    map.addSource('arbres',{type:'geojson',data:arbres});
+    map.addLayer({id:'arbres-pt',type:'circle',source:'arbres',
+      paint:{
+        'circle-radius':['interpolate',['linear'],['zoom'],10,1.6,13,2.6,16,4.5],
+        'circle-color':['match',['get','genre'],...TOP.flatMap(g=>[g,GCOL[g]]),GCOL.Autres],
+        'circle-opacity':0.85,'circle-stroke-width':0
+      }});
+
+    buildChips(); applyTreeFilter(); buildLegend();
+
+    // Popups
+    map.on('click','arbres-pt',e=>{
+      const p=e.features[0].properties;
+      new maplibregl.Popup().setLngLat(e.lngLat).setHTML(
+        `<div style="font-family:var(--f-head);font-weight:700;font-size:.95rem">${GLABEL[bucket(p.genre)]} <span style="color:#6b7a70;font-weight:500">(${p.genre})</span></div>
+         <div style="font-size:.8rem;color:#1a241d;margin-top:4px">Hauteur : <b>${p.h??'?'} m</b> · Diamètre du fût : <b>${p.d??'?'} cm</b></div>`
+      ).addTo(map);
+    });
+    map.on('click','iris-fill',e=>{
+      const p=e.features[0].properties;
+      const f=(x,u='')=>x==null?'—':(Math.round(x*10)/10)+u;
+      new maplibregl.Popup().setLngLat(e.lngLat).setHTML(
+        `<div style="font-family:var(--f-head);font-weight:700;font-size:.95rem">${p.nom_iris||'IRIS'}</div>
+         <div style="font-size:.72rem;color:#6b7a70;margin-bottom:6px">${p.nom_commune} · ${Math.round(p.pop)} hab.</div>
+         <div style="font-size:.8rem;line-height:1.6">
+           Densité : <b>${f(p.densite_ha)}</b> arbres/ha<br>
+           Chômage : <b>${f(p.tx_chomage,'%')}</b> · Diplômés sup. : <b>${f(p.part_sup,'%')}</b>
+         </div>`
+      ).addTo(map);
+    });
+    ['arbres-pt','iris-fill'].forEach(l=>{
+      map.on('mouseenter',l,()=>map.getCanvas().style.cursor='pointer');
+      map.on('mouseleave',l,()=>map.getCanvas().style.cursor='');
+    });
+  });
+});
+
+// ---------- Filtres arbres ----------
+function treeMLFilter(){
+  const sel=[...selected];
+  const topSel=sel.filter(g=>g!=='Autres');
+  const clauses=[];
+  if(selected.has('Autres')) clauses.push(['!',['in',['get','genre'],['literal',TOP]]]);
+  if(topSel.length) clauses.push(['in',['get','genre'],['literal',topSel]]);
+  const genreClause = clauses.length? ['any',...clauses] : ['==',1,0]; // rien sélectionné -> rien
+  return ['all',['>=',['coalesce',['get','h'],0],minH],genreClause];
+}
+function applyTreeFilter(){
+  if(map.getLayer('arbres-pt')) map.setFilter('arbres-pt',treeMLFilter());
+  updateCounter();
+}
+function updateCounter(){
+  const c=document.getElementById('counter');
+  if(mode==='iris'){ c.innerHTML=`<b>195</b> IRIS · 33 communes`; return; }
+  if(!arbresFC){c.textContent='Chargement…';return;}
+  let n=0;
+  for(const f of arbresFC.features){
+    const g=f.properties.genre, h=+f.properties.h||0;
+    const inSel = selected.has(bucket(g));
+    if(inSel && h>=minH) n++;
+  }
+  c.innerHTML=`<b>${n.toLocaleString('fr-FR')}</b> arbres affichés`;
+}
+
+// ---------- UI ----------
+function buildChips(){
+  const box=document.getElementById('chips');
+  [...TOP,'Autres'].forEach(g=>{
+    const el=document.createElement('div');
+    el.className='chip';el.dataset.g=g;
+    el.innerHTML=`<span class="dot" style="background:${GCOL[g]}"></span>${GLABEL[g]}`;
+    el.onclick=()=>{selected.has(g)?selected.delete(g):selected.add(g);
+      el.classList.toggle('off',!selected.has(g));applyTreeFilter();};
+    box.appendChild(el);
+  });
+}
+document.getElementById('all-on').onclick=()=>{selected=new Set([...TOP,'Autres']);
+  document.querySelectorAll('.chip').forEach(c=>c.classList.remove('off'));applyTreeFilter();};
+document.getElementById('all-off').onclick=()=>{selected=new Set();
+  document.querySelectorAll('.chip').forEach(c=>c.classList.add('off'));applyTreeFilter();};
+
+document.getElementById('hmin').oninput=e=>{minH=+e.target.value;
+  document.getElementById('hval').textContent=minH+' m';applyTreeFilter();};
+
+// Bascule de vue
+document.getElementById('seg').onclick=e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  mode=b.dataset.mode;
+  document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x===b));
+  const arb=mode==='arbres';
+  document.getElementById('m-arbres').hidden=!arb;
+  document.getElementById('m-iris').hidden=arb;
+  if(map.getLayer('arbres-pt')){
+    map.setLayoutProperty('arbres-pt','visibility',arb?'visible':'none');
+    map.setLayoutProperty('iris-fill','visibility',arb?'none':'visible');
+    map.setLayoutProperty('iris-line','visibility',arb?'none':'visible');
+  }
+  buildLegend();updateCounter();
+};
+
+// Sélecteur variable
+document.getElementById('vars').onclick=e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  curVar=b.dataset.v;
+  document.querySelectorAll('#vars button').forEach(x=>x.classList.toggle('on',x===b));
+  if(map.getLayer('iris-fill')) map.setPaintProperty('iris-fill','fill-color',stepExpr(curVar));
+  buildLegend();
+};
+
+function buildLegend(){
+  const L=document.getElementById('legend'), T=document.getElementById('leg-title');
+  L.innerHTML='';
+  if(mode==='arbres'){
+    T.textContent='Genres';
+    [...TOP,'Autres'].forEach(g=>{
+      L.insertAdjacentHTML('beforeend',
+        `<div class="row"><span class="sw" style="background:${GCOL[g]}"></span>${GLABEL[g]}</div>`);
+    });
+  }else{
+    const c=CHORO[curVar]; T.textContent=c.title;
+    const b=c.breaks;
+    const labels=[`< ${b[0]}${c.unit}`];
+    for(let i=0;i<b.length-1;i++) labels.push(`${b[i]} – ${b[i+1]}${c.unit}`);
+    labels.push(`≥ ${b[b.length-1]}${c.unit}`);
+    c.colors.forEach((col,i)=>{
+      L.insertAdjacentHTML('beforeend',
+        `<div class="row"><span class="sw" style="background:${col}"></span>${labels[i]}</div>`);
+    });
+  }
+}
+
+// Panneau
+document.getElementById('pclose').onclick=()=>document.getElementById('panel').classList.add('closed');
+document.getElementById('toggle').onclick=()=>document.getElementById('panel').classList.remove('closed');
+
+// Recherche d'adresse (API BAN)
+let gt=null;
+const geo=document.getElementById('geo'), ac=document.getElementById('ac');
+geo.oninput=()=>{
+  clearTimeout(gt);
+  const q=geo.value.trim();
+  if(q.length<3){ac.hidden=true;return;}
+  gt=setTimeout(()=>{
+    fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=5&lat=48.58&lon=7.75`)
+      .then(r=>r.json()).then(d=>{
+        ac.innerHTML='';
+        d.features.forEach(f=>{
+          const el=document.createElement('div');
+          el.textContent=f.properties.label;
+          el.onclick=()=>{
+            const[lon,lat]=f.geometry.coordinates;
+            map.flyTo({center:[lon,lat],zoom:16});
+            new maplibregl.Marker({color:'#2f9e44'}).setLngLat([lon,lat]).addTo(map);
+            ac.hidden=true;geo.value=f.properties.label;
+          };
+          ac.appendChild(el);
+        });
+        ac.hidden=d.features.length===0;
+      }).catch(()=>{ac.hidden=true;});
+  },250);
+};
+document.addEventListener('click',e=>{if(!e.target.closest('.search'))ac.hidden=true;});
+</script>
+</body>
+</html>
