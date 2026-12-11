@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3-30-300 · Eurométropole de Strasbourg</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<style>
+/* Panneau latéral + carte plein écran ; tokens clair / sombre */
+:root{
+  --bg:#f5f7f4; --panel:#ffffff; --fg:#1d2a24; --muted:#5d6d65; --line:#dde4df;
+  --accent:#2e7d5b; --bad:#b23a48; --warn:#c9822f;
+  --s0:#b23a48; --s1:#e0954f; --s2:#9cc5a1; --s3:#2e7d5b;
+  --display:'Space Grotesk',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#121815; --panel:#1a221e; --fg:#e4ece7; --muted:#97a69e; --line:#2c3832;
+  --accent:#5fbf8d; --bad:#e0707c; --warn:#e6a85e;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:var(--body);font-size:14px;color:var(--fg);background:var(--bg);display:flex}
+#panel{width:340px;flex:none;height:100%;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);
+  padding:18px 18px 24px;display:flex;flex-direction:column;gap:16px}
+#map{flex:1;height:100%;position:relative}
+#leader{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+#leader line{stroke:var(--fg);stroke-width:2}
+#leader circle{fill:var(--fg);stroke:var(--panel);stroke-width:2}
+#mapcard{position:absolute;z-index:3;width:300px;max-width:calc(100% - 20px);background:var(--panel);color:var(--fg);
+  border:1px solid var(--line);border-radius:10px;padding:12px 14px;box-shadow:0 6px 24px rgba(0,0,0,.22);font-size:13.5px}
+#mapcard .addr{font-family:var(--display);font-weight:600;font-size:15px;line-height:1.3;padding-right:22px;text-wrap:balance}
+#mapcard .close{position:absolute;top:6px;right:8px;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;cursor:pointer;padding:2px 4px}
+#mapcard .close:hover{color:var(--fg)}
+.ctl330 button{width:auto!important;min-width:29px;padding:0 9px!important;font:600 12px var(--body);color:#1d2a24}
+.ctl330 button svg{display:block;margin:auto}
+h1{font-family:var(--display);font-size:22px;margin:0;letter-spacing:-.01em;text-wrap:balance}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);margin:4px 0 0;line-height:1.45}
+h2{font-family:var(--display);font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.figs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fig{border:1px solid var(--line);border-radius:8px;padding:8px}
+.fig b{display:block;font-family:var(--display);font-size:20px;font-variant-numeric:tabular-nums}
+.fig small{color:var(--muted);font-size:11.5px;line-height:1.3;display:block}
+.total{margin-top:8px;font-size:13px;line-height:1.45}
+.total b{font-family:var(--display);font-size:16px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--fg);padding:8px 4px;font:500 13px var(--body);cursor:pointer;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.legend{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.legend div{display:flex;align-items:center;gap:8px;font-size:13px}
+.legend i{width:18px;height:12px;border-radius:3px;flex:none}
+.legend .thr{font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:8px;padding:7px 12px;font:500 13px var(--body);cursor:pointer}
+.btn[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.btn:focus-visible,.seg button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#search{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:14px var(--body)}
+#results{list-style:none;margin:4px 0 0;padding:0}
+#results li{padding:6px 8px;cursor:pointer;border-radius:6px}
+#results li:hover{background:var(--bg)}
+.hint{color:var(--muted);margin:0;font-size:13px;line-height:1.45}
+.crit{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:baseline;margin-top:8px}
+.crit .k{font-family:var(--display);font-weight:600}
+.crit .v{font-variant-numeric:tabular-nums}
+.ok{color:var(--accent);font-weight:600}.ko{color:var(--bad);font-weight:600}
+.note{font-size:12.5px;color:var(--muted);line-height:1.45;margin:8px 0 0}
+.warn{color:var(--warn)}
+.score{font-family:var(--display);font-size:24px;font-weight:700}
+footer{margin-top:auto;font-size:12px;color:var(--muted);line-height:1.5}
+footer a{color:inherit}
+@media (max-width:720px){
+  body{flex-direction:column-reverse}
+  #panel{width:100%;height:46%;border-right:0;border-top:1px solid var(--line)}
+  #map{height:54%}
+  #mapcard{left:10px!important;right:10px;top:10px!important;width:auto}
+  #leader{display:none}
+}
+</style>
+</head>
+<body>
+<aside id="panel">
+  <header>
+    <h1>La règle <span>3-30-300</span> dans l'Eurométropole</h1>
+    <p class="sub">Pour chaque bâtiment résidentiel : voit-on 3 arbres depuis la façade, le quartier a-t-il 30 % de canopée, un espace vert est-il à moins de 300 m à pied ?</p>
+  </header>
+
+  <section>
+    <h2>Bâtiments conformes</h2>
+    <div class="figs" id="figs"></div>
+    <p class="total" id="total"></p>
+  </section>
+
+  <section>
+    <h2>Afficher</h2>
+    <div class="seg" id="modes" role="group" aria-label="Variable affichée"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="row">
+    <button class="btn" id="btnParcs" aria-pressed="true">Espaces verts</button>
+  </section>
+  <p class="hint">Cliquez sur un bâtiment pour afficher le détail des trois critères. Boutons 3D et mode sombre en bas à droite de la carte.</p>
+
+  <section>
+    <h2>Rechercher une adresse</h2>
+    <input id="search" type="search" placeholder="ex. 1 place Kléber, Strasbourg" autocomplete="off">
+    <ul id="results"></ul>
+  </section>
+
+
+  <footer>
+    Données : BD TOPO® IGN, LiDAR EMS 2025, occupation du sol SERTIT 2017, patrimoine arboré EMS.
+    Critère 3 : arbres visibles depuis la façade à moins de 50 m (ray casting 2D). Critère 30 : canopée dans un rayon de 250 m.
+    Critère 300 : distance par le réseau piéton à un espace vert d'au moins 0,5 ha.
+    Projet M2 OTG, UE Webmapping, Université de Strasbourg.
+  </footer>
+</aside>
+<div id="map">
+  <svg id="leader" aria-hidden="true"><line id="leaderLine"/><circle id="leaderDot" r="4"/></svg>
+  <div id="mapcard" hidden></div>
+</div>
+
+<script>
+// ---------------------------------------------------------------- Paramètres
+const DATA = {
+  batiments: new URL('data/batiments.pmtiles', location.href).href,
+  parcs: 'data/parcs.geojson',
+  ems: 'data/ems.geojson'
+};
+// Chiffres clés : sortie console de export_web.py (à mettre à jour si les résultats changent)
+const FIGS = {ok3: 94.2, ok30: 17.9, ok300: 37.8, regleBat: 12.9, regleLog: 10.6};
+const STYLES = {
+  light: 'https://tiles.openfreemap.org/styles/positron',
+  dark: 'https://tiles.openfreemap.org/styles/dark'
+};
+const C = {s0:'#b23a48', s1:'#e0954f', s2:'#9cc5a1', s3:'#2e7d5b', mid:'#f1d58a', light:'#cfe3d3'};
+
+// Modes d'affichage : expression de couleur + légende (le seuil de la règle est en gras)
+const MODES = {
+  score: {
+    label: 'Score',
+    color: ['match', ['get','score'], 0, C.s0, 1, C.s1, 2, C.s2, 3, C.s3, '#999'],
+    legend: [[C.s3,'3 critères sur 3', true],[C.s2,'2 sur 3'],[C.s1,'1 sur 3'],[C.s0,'aucun']]
+  },
+  c3: {
+    label: '3 arbres',
+    color: ['step', ['get','arbres_vus'], C.s0, 1, C.s1, 3, C.s2, 6, C.s3],
+    legend: [[C.s3,'6 arbres vus ou plus'],[C.s2,'3 à 5 arbres', true],[C.s1,'1 ou 2 arbres'],[C.s0,'aucun arbre visible']]
+  },
+  c30: {
+    label: '30 %',
+    color: ['step', ['get','canopee'], C.s0, 10, C.s1, 20, C.mid, 30, C.s2, 40, C.s3],
+    legend: [[C.s3,'40 % et plus'],[C.s2,'30 à 40 %', true],[C.mid,'20 à 30 %'],[C.s1,'10 à 20 %'],[C.s0,'moins de 10 %']]
+  },
+  c300: {
+    label: '300 m',
+    color: ['case', ['<', ['get','dist_parc'], 0], '#999',
+            ['step', ['get','dist_parc'], C.s3, 100.5, C.s2, 300.5, C.mid, 500.5, C.s1, 1000.5, C.s0]],
+    legend: [[C.s3,'moins de 100 m'],[C.s2,'100 à 300 m', true],[C.mid,'300 à 500 m'],[C.s1,'500 m à 1 km'],[C.s0,'plus de 1 km']]
+  }
+};
+
+// ---------------------------------------------------------------- État
+const state = {mode:'score', is3d:false, parcs:true, theme:'light', selected:null};
+try { Object.assign(state, JSON.parse(localStorage.getItem('etat330') || '{}')); state.selected = null; } catch(e) {}
+const save = () => { try { localStorage.setItem('etat330', JSON.stringify({mode:state.mode, is3d:state.is3d, parcs:state.parcs, theme:state.theme})); } catch(e) {} };
+
+// ---------------------------------------------------------------- Carte
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles', protocol.tile);
+
+const map = new maplibregl.Map({
+  container: 'map', style: STYLES[state.theme],
+  center: [7.75, 48.58], zoom: 12.5, minZoom: 10, maxZoom: 19,
+  pitch: state.is3d ? 55 : 0, maxPitch: 70, hash: true
+});
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true}), 'top-right');
+
+// Boutons sur la carte (en bas à droite) : vue 3D et mode sombre
+const ICON = {
+  moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+  sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+};
+class Boutons {
+  onAdd(){
+    this.el = document.createElement('div');
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group ctl330';
+    this.el.innerHTML = '<button id="btn3d" type="button"></button><button id="btnTheme" type="button"></button>';
+    this.el.querySelector('#btn3d').onclick = toggle3d;
+    this.el.querySelector('#btnTheme').onclick = () => setTheme(state.theme === 'dark' ? 'light' : 'dark');
+    return this.el;
+  }
+  onRemove(){ this.el.remove(); }
+}
+map.addControl(new Boutons(), 'bottom-right');
+map.addControl(new maplibregl.ScaleControl({unit:'metric'}), 'bottom-right');
+
+// Sources et couches du projet (préfixe p-), ré-injectées à chaque changement de fond
+function projectSources(){
+  return {
+    'p-bat': {type:'vector', url:'pmtiles://' + DATA.batiments, promoteId:{batiments:'id'}},
+    'p-parcs': {type:'geojson', data: DATA.parcs},
+    'p-ems': {type:'geojson', data: DATA.ems},
+    'p-cercles': {type:'geojson', data: cercles(state.selected)},
+    'p-cercles-txt': {type:'geojson', data: cercles(state.selected)}   // source à part : une police manquante n'efface pas les cercles
+  };
+}
+function selFilter(){ return ['==', ['get','id'], state.selected ? state.selected.id : '']; }
+function projectLayers(){
+  const col = MODES[state.mode].color;
+  const vis = v => ({visibility: v ? 'visible' : 'none'});
+  const halo = state.theme === 'dark' ? '#0d1210' : '#ffffff';
+  return [
+    {id:'p-parcs', type:'fill', source:'p-parcs', layout:vis(state.parcs),
+     paint:{'fill-color':'#7fbf7f', 'fill-opacity':0.35}},
+    {id:'p-ems', type:'line', source:'p-ems', paint:{'line-color':'#2e7d5b', 'line-width':1.5, 'line-dasharray':[3,2]}},
+    {id:'p-bat', type:'fill', source:'p-bat', 'source-layer':'batiments', layout:vis(!state.is3d),
+     paint:{'fill-color':col, 'fill-opacity':0.85, 'fill-outline-color':'rgba(0,0,0,0.25)'}},
+    {id:'p-bat-sel', type:'line', source:'p-bat', 'source-layer':'batiments', filter:selFilter(), layout:vis(!state.is3d),
+     paint:{'line-color':'#111', 'line-width':3}},
+    {id:'p-bat-3d', type:'fill-extrusion', source:'p-bat', 'source-layer':'batiments', layout:vis(state.is3d),
+     paint:{'fill-extrusion-color':['case', selFilter(), '#ffd34d', col], 'fill-extrusion-height':['get','hauteur'],
+            'fill-extrusion-opacity':0.92}},
+    // Cercles au-dessus des bâtiments (y compris extrudés) : liseré + trait épais
+    {id:'p-cercles-halo', type:'line', source:'p-cercles', layout:{'line-join':'round'},
+     paint:{'line-color':halo, 'line-width':9, 'line-opacity':0.85}},
+    {id:'p-cercles', type:'line', source:'p-cercles', filter:['==', ['get','tirets'], 0], layout:{'line-join':'round'},
+     paint:{'line-color':['get','couleur'], 'line-width':4.5}},
+    {id:'p-cercles-tirets', type:'line', source:'p-cercles', filter:['==', ['get','tirets'], 1],
+     paint:{'line-color':['get','couleur'], 'line-width':4.5, 'line-dasharray':[2,1.2]}},
+    {id:'p-cercles-lbl', type:'symbol', source:'p-cercles-txt',
+     layout:{'symbol-placement':'line', 'symbol-spacing':260, 'text-field':['get','label'], 'text-size':14,
+             'text-font':['Noto Sans Regular'], 'text-offset':[0,-1.1], 'text-keep-upright':true},
+     paint:{'text-color':['get','couleur'], 'text-halo-color':halo, 'text-halo-width':2.5}}
+  ];
+}
+function inject(style){
+  style.sources = {...style.sources, ...projectSources()};
+  style.layers = [...style.layers.filter(l => !l.id.startsWith('p-')), ...projectLayers()];
+  return style;
+}
+function setTheme(theme){
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  map.setStyle(STYLES[theme], {transformStyle: (prev, next) => inject(next)});
+  save(); syncUI();
+}
+let installed = false;
+map.on('style.load', () => {
+  if (installed) return;                     // premier chargement uniquement ; ensuite transformStyle s'en charge
+  installed = true;
+  const s = projectSources(); for (const id in s) map.addSource(id, s[id]);
+  for (const l of projectLayers()) map.addLayer(l);
+});
+
+function refreshPaint(){
+  if (!map.getLayer('p-bat')) return;
+  const col = MODES[state.mode].color;
+  map.setPaintProperty('p-bat', 'fill-color', col);
+  map.setPaintProperty('p-bat-3d', 'fill-extrusion-color', ['case', selFilter(), '#ffd34d', col]);
+  map.setFilter('p-bat-sel', selFilter());
+  map.setLayoutProperty('p-bat', 'visibility', state.is3d ? 'none' : 'visible');
+  map.setLayoutProperty('p-bat-sel', 'visibility', state.is3d ? 'none' : 'visible');
+  map.setLayoutProperty('p-bat-3d', 'visibility', state.is3d ? 'visible' : 'none');
+  map.setLayoutProperty('p-parcs', 'visibility', state.parcs ? 'visible' : 'none');
+  const c = cercles(state.selected);
+  map.getSource('p-cercles').setData(c);
+  map.getSource('p-cercles-txt').setData(c);
+}
+
+// ---------------------------------------------------------------- Cercles autour du bâtiment sélectionné
+function cercle(lon, lat, r, n = 128){
+  const pts = [], k = 111320, kx = k * Math.cos(lat * Math.PI / 180);
+  for (let i = 0; i <= n; i++){ const a = 2 * Math.PI * i / n; pts.push([lon + r * Math.cos(a) / kx, lat + r * Math.sin(a) / k]); }
+  return pts;
+}
+function cercles(sel){
+  if (!sel) return {type:'FeatureCollection', features:[]};
+  const f = (r, label, couleur, tirets) => ({type:'Feature', properties:{label, couleur, tirets},
+    geometry:{type:'LineString', coordinates: cercle(sel.lon, sel.lat, r)}});
+  return {type:'FeatureCollection', features:[
+    f(50, 'vue 50 m', '#1f78b4', 0), f(250, 'canopée 250 m', '#8c5a14', 0), f(300, '300 m à vol d\'oiseau', '#2e7d5b', 1)]};
+}
+function centre(geom){
+  let xs = [], ys = [];
+  const walk = c => typeof c[0] === 'number' ? (xs.push(c[0]), ys.push(c[1])) : c.forEach(walk);
+  walk(geom.coordinates);
+  return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+}
+
+// ---------------------------------------------------------------- Adresse (Géoplateforme IGN, repli sur l'API Adresse)
+async function geocode(type, params){
+  const q = new URLSearchParams(params).toString();
+  const urls = [`https://data.geopf.fr/geocodage/${type}?index=address&${q}`,
+                `https://api-adresse.data.gouv.fr/${type}/?${q}`];
+  for (const u of urls){
+    try { const r = await fetch(u); if (r.ok) return (await r.json()).features || []; } catch(e) {}
+  }
+  throw new Error('géocodage indisponible');
+}
+async function adresse(sel){
+  try {
+    const f = await geocode('reverse', {lon: sel.lon, lat: sel.lat, limit: 1});
+    return f.length ? f[0].properties.label : 'Adresse introuvable';
+  } catch(e) { return 'Adresse indisponible'; }
+}
+
+// ---------------------------------------------------------------- Interaction
+['p-bat', 'p-bat-3d'].forEach(id => {
+  map.on('click', id, async e => {
+    const f = e.features[0];
+    const [lon, lat] = centre(f.geometry);
+    const sel = {id: f.properties.id, lon, lat, p: f.properties, adresse: null};
+    state.selected = sel;
+    refreshPaint(); renderCard();
+    sel.adresse = await adresse(sel);
+    if (state.selected === sel) renderCard();
+  });
+  map.on('mouseenter', id, () => map.getCanvas().style.cursor = 'pointer');
+  map.on('mouseleave', id, () => map.getCanvas().style.cursor = '');
+});
+
+const fmt = (x, d = 0) => Number(x).toLocaleString('fr-FR', {maximumFractionDigits:d, minimumFractionDigits:d});
+const okko = b => b ? '<span class="ok">oui</span>' : '<span class="ko">non</span>';
+const card = document.getElementById('mapcard');
+function renderCard(){
+  if (!state.selected){ card.hidden = true; placeCard(); return; }
+  const s = state.selected, p = s.p;
+  const lgt = p.logements > 1 ? `${p.logements} logements` : '1 logement';
+  const haut = p.etages > 0 ? `${p.etages} étage${p.etages > 1 ? 's' : ''}, ${fmt(p.hauteur)} m` : `${fmt(p.hauteur)} m`;
+  const dist = p.dist_parc < 0 ? 'non calculée' : `${fmt(p.dist_parc)} m à pied`;
+  const vol = p.dist_vol >= 0 ? ` (${fmt(p.dist_vol)} m à vol d'oiseau)` : '';
+  card.innerHTML = `
+    <button class="close" type="button" aria-label="Fermer">×</button>
+    <div class="addr">${s.adresse ?? 'Recherche de l\'adresse…'}</div>
+    <p class="note" style="margin-top:2px">${p.usage || 'Usage non renseigné'} · ${lgt} · ${haut}</p>
+    <div style="margin-top:6px"><span class="score">${p.score}/3</span> critères respectés</div>
+    <div class="crit">
+      <span class="k">3</span><span class="v">${p.arbres_vus} arbre${p.arbres_vus > 1 ? 's' : ''} visible${p.arbres_vus > 1 ? 's' : ''} depuis la façade</span>${okko(p.ok3)}
+      <span class="k">30</span><span class="v">${fmt(p.canopee, 1)} % de canopée à 250 m</span>${okko(p.ok30)}
+      <span class="k">300</span><span class="v">espace vert à ${dist}${vol}</span>${okko(p.ok300)}
+    </div>
+    ${p.bord3 ? '<p class="note warn">À moins de 50 m de la limite de l\'EMS : les arbres hors EMS ne sont pas comptés (critère 3 partiel).</p>' : ''}`;
+  card.querySelector('.close').onclick = () => { state.selected = null; refreshPaint(); renderCard(); };
+  card.hidden = false;
+  placeCard();
+}
+
+// Place l'étiquette à côté du bâtiment, du côté où il y a de la place, et trace le trait de rappel
+const OFF = 70;
+function placeCard(){
+  const line = document.getElementById('leaderLine'), dot = document.getElementById('leaderDot');
+  const hide = () => { line.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); };
+  if (!state.selected || card.hidden){ hide(); return; }
+  const W = map.getContainer().clientWidth, H = map.getContainer().clientHeight;
+  const w = card.offsetWidth, h = card.offsetHeight;
+  const pt = map.project([state.selected.lon, state.selected.lat]);
+  if (W < 720){ hide(); return; }                           // petit écran : étiquette fixe en haut (CSS)
+  let x = pt.x + OFF, y = pt.y - OFF - h;                   // par défaut : en haut à droite
+  if (x + w > W - 10) x = pt.x - OFF - w;                   // pas de place à droite : à gauche
+  if (y < 10) y = pt.y + OFF;                               // pas de place en haut : en bas
+  x = Math.max(10, Math.min(x, W - w - 10));
+  y = Math.max(10, Math.min(y, H - h - 60));
+  card.style.left = x + 'px'; card.style.top = y + 'px';
+  const dedans = pt.x >= 0 && pt.x <= W && pt.y >= 0 && pt.y <= H;
+  if (!dedans){ hide(); return; }
+  // Extrémité du trait : point du bord de l'étiquette le plus proche du bâtiment
+  const ex = Math.max(x, Math.min(pt.x, x + w)), ey = Math.max(y, Math.min(pt.y, y + h));
+  line.setAttribute('x1', pt.x); line.setAttribute('y1', pt.y);
+  line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+  dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y);
+  line.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+}
+map.on('move', placeCard);
+map.on('resize', placeCard);
+
+// ---------------------------------------------------------------- Panneau
+function renderFigs(){
+  const f = (v, t) => `<div class="fig"><b>${fmt(v, 1)} %</b><small>${t}</small></div>`;
+  document.getElementById('figs').innerHTML =
+    f(FIGS.ok3, 'voient 3 arbres') + f(FIGS.ok30, 'ont 30 % de canopée') + f(FIGS.ok300, 'ont un parc à 300 m');
+  document.getElementById('total').innerHTML =
+    `Règle complète : <b>${fmt(FIGS.regleBat, 1)} %</b> des bâtiments, <b>${fmt(FIGS.regleLog, 1)} %</b> des logements.`;
+}
+function renderModes(){
+  const box = document.getElementById('modes');
+  box.innerHTML = Object.entries(MODES).map(([k, m]) =>
+    `<button data-mode="${k}" aria-pressed="${k === state.mode}">${m.label}</button>`).join('');
+  box.querySelectorAll('button').forEach(b => b.onclick = () => {
+    state.mode = b.dataset.mode; save(); renderModes(); refreshPaint();
+  });
+  document.getElementById('legend').innerHTML = MODES[state.mode].legend.map(([c, t, thr]) =>
+    `<div${thr ? ' class="thr"' : ''}><i style="background:${c}"></i>${t}${thr ? ' (seuil)' : ''}</div>`).join('');
+}
+function syncUI(){
+  const b3 = document.getElementById('btn3d'), bt = document.getElementById('btnTheme');
+  b3.textContent = state.is3d ? '2D' : '3D';
+  b3.title = state.is3d ? 'Revenir à la vue 2D' : 'Passer en vue 3D';
+  bt.innerHTML = state.theme === 'dark' ? ICON.sun : ICON.moon;
+  bt.title = state.theme === 'dark' ? 'Mode clair' : 'Mode sombre';
+  document.getElementById('btnParcs').setAttribute('aria-pressed', state.parcs);
+}
+function toggle3d(){
+  state.is3d = !state.is3d; save(); syncUI(); refreshPaint();
+  map.easeTo({pitch: state.is3d ? 55 : 0, bearing: state.is3d ? -20 : 0,
+              zoom: state.is3d ? Math.max(map.getZoom(), 15) : map.getZoom(), duration: 800});
+}
+document.getElementById('btnParcs').onclick = () => { state.parcs = !state.parcs; save(); syncUI(); refreshPaint(); };
+
+// Recherche d'adresse
+let timer;
+document.getElementById('search').addEventListener('input', e => {
+  clearTimeout(timer);
+  const q = e.target.value.trim(), ul = document.getElementById('results');
+  if (q.length < 4){ ul.innerHTML = ''; return; }
+  timer = setTimeout(async () => {
+    try {
+      const feats = await geocode('search', {q, limit: 5, lat: 48.58, lon: 7.75});
+      ul.innerHTML = '';
+      feats.forEach(f => {
+        const li = document.createElement('li');
+        li.textContent = f.properties.label;
+        li.onclick = () => { map.flyTo({center: f.geometry.coordinates, zoom: 17}); ul.innerHTML = ''; };
+        ul.appendChild(li);
+      });
+    } catch(err) { ul.innerHTML = '<li>Recherche indisponible pour le moment.</li>'; }
+  }, 300);
+});
+
+document.documentElement.dataset.theme = state.theme;
+renderFigs(); renderModes(); syncUI(); renderCard();
+</script>
+</body>
+</html>
