@@ -110,7 +110,7 @@ footer a{color:inherit}
 <aside id="panel">
   <header>
     <h1>La règle <span>3-30-300</span> dans l'Eurométropole</h1>
-    <p class="sub">3 arbres visibles, 30 % de canopée, un parc à 300 m à pied : où la règle est-elle respectée ?</p>
+    <p class="sub">3 arbres visibles, 30 % de canopée, un espace vert à 300 m à pied : où la règle est-elle respectée ?</p>
   </header>
 
   <section class="searchbox">
@@ -200,7 +200,7 @@ const MODES = {
     legend: [[C.s3,'40 % et plus'],[C.s2,'30 à 40 %', true],[C.mid,'20 à 30 %'],[C.s1,'10 à 20 %'],[C.s0,'moins de 10 %']]
   },
   c300: {
-    label: 'Parc à 300 m', sub: 'distance à pied par les rues',
+    label: 'Espace vert à 300 m', sub: 'distance à pied',
     color: (lvl, P = C) => ['case', ['<', ['get','dist_parc'], 0], P.na,
             ['step', ['get','dist_parc'], P.s3, 100.5, P.s2, 300.5, P.mid, 500.5, P.s1, 1000.5, P.s0]],
     legend: [[C.s3,'moins de 100 m'],[C.s2,'100 à 300 m', true],[C.mid,'300 à 500 m'],[C.s1,'500 m à 1 km'],[C.s0,'plus de 1 km']]
